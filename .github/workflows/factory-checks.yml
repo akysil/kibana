@@ -1,0 +1,59 @@
+name: factory-checks
+on:
+  push:
+    branches: ['factory-checks/**']
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      FACTORY_BASE: 6e30668a55e740162a77ad21a52c4939745041c1
+    steps:
+      - name: free disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
+          nproc; free -g
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 6
+      - name: verified tree and base
+        run: |
+          git checkout --detach HEAD^
+          git update-ref refs/remotes/origin/main "$FACTORY_BASE"
+          git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+          echo "merge-base: $(git merge-base origin/main HEAD)"
+          git log --oneline -5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: pnpm
+        run: corepack enable && pnpm --version
+      - name: install
+        id: install
+        run: node scripts/kbn bootstrap
+      - name: disk after install
+        if: always()
+        run: df -h /; du -sh node_modules target 2>/dev/null || true; du -sh ~/.local/share/pnpm ~/.cache 2>/dev/null || true
+      - name: check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/check.js --scope=branch
+      - name: lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: git diff --name-only --diff-filter=d origin/HEAD...HEAD -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' | xargs -r node scripts/lint --fix
+      - name: format
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: git diff --name-only --diff-filter=d origin/HEAD...HEAD -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' | xargs -r node scripts/oxfmt
+      - name: i18n
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/i18n_check --fix
+      - name: unchanged tree
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: git status --porcelain --untracked-files=no; test -z "$(git status --porcelain --untracked-files=no)"
+      - name: disk at end
+        if: always()
+        run: df -h /; free -g
