@@ -7,7 +7,6 @@
 
 import React from 'react';
 import { screen } from '@testing-library/react';
-import { EuiText } from '@elastic/eui';
 
 import { LensRenderer } from './lens_renderer';
 import { lensVisualization } from './index.mock';
@@ -74,27 +73,6 @@ describe('LensRenderer', () => {
     });
 
     expect(screen.queryByTestId('embeddableComponent')).not.toBeInTheDocument();
-  });
-
-  it('removes list markers from the visualization lists inside markdown text', () => {
-    const services = createStartServicesMock();
-    services.lens.EmbeddableComponent = jest.fn().mockReturnValue(
-      <ul>
-        <li data-test-subj="visualizationListItem">{'1'}</li>
-      </ul>
-    );
-
-    renderWithTestingProviders(
-      <EuiText>
-        {/* @ts-expect-error: props are correct */}
-        <LensRenderer {...lensVisualization} />
-      </EuiText>,
-      { wrapperProps: { services } }
-    );
-
-    expect(getComputedStyle(screen.getByTestId('visualizationListItem')).listStyleType).toBe(
-      'none'
-    );
   });
 
   it('renders the lens visualization with description', () => {

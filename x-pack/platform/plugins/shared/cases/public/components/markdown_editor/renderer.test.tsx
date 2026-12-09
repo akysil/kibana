@@ -5,12 +5,15 @@
  * 2.0.
  */
 
-import React from 'react';
-import { screen } from '@testing-library/react';
+import React, { useState } from 'react';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { EuiPagination } from '@elastic/eui';
 
 import { removeExternalLinkText } from '../../common/test_utils';
 import { MarkdownRenderer } from './renderer';
 import { renderWithTestingProviders } from '../../common/mock';
+import { createStartServicesMock } from '../../common/lib/kibana/kibana_react.mock';
 
 describe('Markdown', () => {
   beforeEach(() => {
@@ -55,6 +58,62 @@ describe('Markdown', () => {
         'rel',
         'nofollow noopener noreferrer'
       );
+    });
+  });
+
+  describe('lens visualizations', () => {
+    const PaginatedVisualization = () => {
+      const [activePage, setActivePage] = useState(0);
+      return (
+        <EuiPagination
+          aria-label="Table pages"
+          pageCount={15}
+          activePage={activePage}
+          onPageClick={setActivePage}
+        />
+      );
+    };
+
+    const markdownWithLens = `- Markdown item\n\n!{lens${JSON.stringify({
+      timeRange: { from: 'now-7d', to: 'now', mode: 'relative' },
+      attributes: { title: 'Hosts table' },
+    })}}`;
+
+    const renderWithPaginatedVisualization = () => {
+      const services = createStartServicesMock();
+      services.lens.EmbeddableComponent = PaginatedVisualization;
+      renderWithTestingProviders(<MarkdownRenderer>{markdownWithLens}</MarkdownRenderer>, {
+        wrapperProps: { services },
+      });
+    };
+
+    const getPaginationItems = () =>
+      within(screen.getByRole('navigation', { name: 'Table pages' })).getAllByRole('listitem');
+
+    test('it removes list markers from the visualization pagination', async () => {
+      renderWithPaginatedVisualization();
+
+      // Page numbers and the ellipsis items of a 15-page pagination.
+      expect(getPaginationItems().length).toBeGreaterThan(5);
+      for (const item of getPaginationItems()) {
+        expect(getComputedStyle(item).listStyleType).toBe('none');
+      }
+
+      await userEvent.click(screen.getByRole('button', { name: 'Page 2 of 15' }));
+
+      expect(screen.getByRole('button', { name: 'Page 2 of 15' })).toHaveAttribute(
+        'aria-current',
+        'page'
+      );
+      for (const item of getPaginationItems()) {
+        expect(getComputedStyle(item).listStyleType).toBe('none');
+      }
+    });
+
+    test('it keeps the markers of markdown lists next to a visualization', () => {
+      renderWithPaginatedVisualization();
+
+      expect(getComputedStyle(screen.getByText('Markdown item')).listStyleType).not.toBe('none');
     });
   });
 });
