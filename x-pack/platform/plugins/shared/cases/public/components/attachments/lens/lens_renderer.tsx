@@ -35,6 +35,12 @@ const LensRendererComponent: React.FC<LensProps> = ({ attributes, timeRange, met
       <div
         css={css`
           min-height: ${LENS_VISUALIZATION_HEIGHT}px;
+
+          /* In markdown comments, EuiMarkdownFormat gives every nested list disc markers,
+             including the visualization's own lists such as the table's page numbers. */
+          li {
+            list-style-type: none;
+          }
         `}
       >
         <EmbeddableComponent
