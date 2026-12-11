@@ -13,6 +13,8 @@ import {
 import { cloudMock } from '@kbn/cloud-plugin/server/mocks';
 import { SavedObjectsErrorHelpers } from '@kbn/core/server';
 
+import { agentlessPolicyToPackagePolicy, toNewAgentlessPolicy } from '../../../common/services';
+import type { PackageInfo } from '../../../common/types';
 import { createAppContextStartContractMock, createPackagePolicyServiceMock } from '../../mocks';
 import { assertSecretIdsReusable, deleteSecretsIfNotReferenced } from '../secrets';
 import { getInstallation, getPackageInfo } from '../epm/packages';
@@ -21,7 +23,7 @@ import { appContextService, cloudConnectorService } from '..';
 import { agentPolicyService } from '../agent_policy';
 import { agentlessAgentService } from '../agents/agentless_agent';
 
-import { AgentlessPoliciesServiceImpl } from './agentless_policies';
+import { AgentlessPoliciesServiceImpl, packagePolicyToAgentlessPolicy } from './agentless_policies';
 
 jest.mock('../epm/packages/get');
 jest.mock('../epm/packages/breaking_changes', () => ({
@@ -53,6 +55,74 @@ const buildAgentlessPackagePolicy = (overrides: Record<string, any> = {}): any =
   updated_at: '2024-01-01T00:00:00.000Z',
   updated_by: 'system',
   ...overrides,
+});
+
+describe('packagePolicyToAgentlessPolicy', () => {
+  it('keeps a manifest-enabled aws-s3 input and stream enabled when saving an unrelated edit', () => {
+    const dataset = 'aws_mixed.cloudtrail';
+    const packageRef = { name: 'aws_mixed', title: 'AWS Mixed', version: '1.0.0' };
+    const packageInfo: PackageInfo = {
+      ...packageRef,
+      type: 'integration',
+      description: 'Collect CloudTrail logs from Amazon S3.',
+      format_version: '3.0.0',
+      owner: { github: 'elastic/integrations' },
+      latestVersion: packageRef.version,
+      assets: { kibana: undefined, elasticsearch: undefined },
+      status: undefined,
+      policy_templates: [
+        {
+          name: 'cloudtrail',
+          title: 'CloudTrail',
+          description: 'Collect CloudTrail logs.',
+          deployment_modes: { agentless: { enabled: true } },
+          inputs: [
+            {
+              type: 'aws-s3',
+              title: 'Amazon S3',
+              description: 'Read logs from an S3 bucket.',
+              deployment_modes: ['default', 'agentless'],
+            },
+          ],
+        },
+      ],
+      data_streams: [
+        {
+          type: 'logs',
+          dataset,
+          title: 'CloudTrail logs',
+          release: 'ga',
+          package: packageRef.name,
+          path: 'cloudtrail',
+          streams: [{ input: 'aws-s3', title: 'CloudTrail logs' }],
+        },
+      ],
+    };
+    const storedPolicy = buildAgentlessPackagePolicy({
+      package: packageRef,
+      inputs: [
+        {
+          type: 'aws-s3',
+          policy_template: 'cloudtrail',
+          enabled: true,
+          streams: [{ id: 'aws-s3-cloudtrail', enabled: true, data_stream: { dataset } }],
+        },
+      ],
+    });
+
+    const response = packagePolicyToAgentlessPolicy(storedPolicy);
+    const formPolicy = agentlessPolicyToPackagePolicy(response, packageInfo);
+    const update = toNewAgentlessPolicy(
+      { ...formPolicy, description: 'Updated description' },
+      undefined,
+      packageInfo
+    );
+
+    expect(update.inputs?.['cloudtrail-aws-s3']).toMatchObject({
+      enabled: true,
+      streams: { [dataset]: { enabled: true } },
+    });
+  });
 });
 
 describe('AgentlessPoliciesService', () => {
