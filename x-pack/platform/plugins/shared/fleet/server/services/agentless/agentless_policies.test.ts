@@ -1793,6 +1793,50 @@ describe('AgentlessPoliciesService', () => {
       expect(result).toEqual(expect.objectContaining({ total: 1, page: 1, perPage: 20 }));
     });
 
+    it.each([
+      { type: 'aws-s3', enabled: true },
+      { type: 'aws-s3', enabled: false },
+      { type: 'cel', enabled: true },
+      { type: 'httpjson', enabled: true },
+      { type: 'winlog', enabled: false },
+    ])(
+      'should return stored input and stream states for $type (enabled: $enabled)',
+      async ({ type, enabled }) => {
+        packagePolicyService.list.mockResolvedValueOnce({
+          items: [
+            buildAgentlessPackagePolicy({
+              inputs: [
+                {
+                  type,
+                  policy_template: 'sample',
+                  enabled,
+                  streams: [
+                    { id: 'first', enabled, data_stream: { dataset: 'sample.first' } },
+                    { id: 'second', enabled: false, data_stream: { dataset: 'sample.second' } },
+                  ],
+                },
+              ],
+            }),
+          ],
+          total: 1,
+          page: 1,
+          perPage: 20,
+        });
+
+        const result = await createService().listAgentlessPolicies();
+
+        expect(result.items[0].inputs).toEqual({
+          [`sample-${type}`]: {
+            enabled,
+            streams: {
+              'sample.first': { enabled },
+              'sample.second': { enabled: false },
+            },
+          },
+        });
+      }
+    );
+
     it('should apply the default paging and sorting contract', async () => {
       await createService().listAgentlessPolicies();
 

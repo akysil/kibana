@@ -523,6 +523,7 @@ export default function (providerContext: FtrProviderContext) {
               description: 'Test mixed inputs with valid combination',
               namespace: 'default',
               policy_id: agentlessAgentPolicyId,
+              supports_agentless: true,
               package: {
                 name: 'deployment_modes_test',
                 version: '1.0.0',
@@ -547,6 +548,17 @@ export default function (providerContext: FtrProviderContext) {
           expect(response.item.inputs).to.have.length(2);
           expect(response.item.inputs.map((input: any) => input.type)).to.contain('logs');
           expect(response.item.inputs.map((input: any) => input.type)).to.contain('http_endpoint');
+
+          const { body: managedIntegrations } = await supertest
+            .get('/api/fleet/managed_integrations')
+            .query({ kuery: `name: "${response.item.name}"` })
+            .expect(200);
+
+          expect(managedIntegrations.items).to.have.length(1);
+          expect(managedIntegrations.items[0].id).to.be(response.item.id);
+          expect(managedIntegrations.items[0].inputs['mixed_modes-http_endpoint'].enabled).to.be(
+            true
+          );
         });
       });
 
